@@ -4,6 +4,7 @@
 #include <windowsx.h>
 #include <dwmapi.h>
 #include <commdlg.h>
+#include <shellapi.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -18,6 +19,7 @@
 #pragma comment(lib, "gdi32.lib")
 #pragma comment(lib, "dwmapi.lib")
 #pragma comment(lib, "comdlg32.lib")
+#pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "hid.lib")
 #pragma comment(lib, "setupapi.lib")
 
@@ -56,6 +58,14 @@ constexpr UINT_PTR kTimerInit    = 1;
 constexpr UINT_PTR kTimerBattery = 2;
 constexpr UINT_PTR kTimerToast   = 3;
 constexpr int kLogEditId         = 101;
+
+constexpr UINT WM_TRAYICON       = WM_APP + 1;
+constexpr UINT WM_APP_RESTORE    = WM_APP + 2;
+constexpr UINT kTrayIconId       = 1;
+constexpr UINT kMenuTrayOpen     = 2001;
+constexpr UINT kMenuTrayRefresh  = 2002;
+constexpr UINT kMenuTrayExit     = 2003;
+constexpr const wchar_t* kWindowClassName = L"LegionMouseControlWindow";
 
 enum class TabId {
     Overview = 0,
@@ -136,6 +146,8 @@ struct AppState {
 
     HICON icon_big = nullptr;
     HICON icon_small = nullptr;
+    bool in_tray = false;
+    UINT msg_taskbar_created = 0;
 
     TabId active_tab = TabId::Overview;
     int last_led_effect = 4;
@@ -439,6 +451,108 @@ void set_tab(TabId tab) {
     InvalidateRect(g_app.hwnd, nullptr, FALSE);
 }
 
+void build_tray_tooltip(wchar_t* buf, size_t n) {
+    if (!g_app.live.connected) {
+        std::swprintf(buf, n, L"Legion Mouse Control \u2014 Offline");
+    } else if (g_app.live.asleep) {
+        if (g_app.live.battery.valid) {
+            std::swprintf(buf, n, L"Legion Mouse Control \u2014 %d%% (Asleep)", g_app.live.battery.level);
+        } else {
+            std::swprintf(buf, n, L"Legion Mouse Control \u2014 Asleep");
+        }
+    } else if (g_app.live.battery.valid) {
+        std::swprintf(buf, n, L"Legion Mouse Control \u2014 %d%%%s",
+                      g_app.live.battery.level,
+                      g_app.live.battery.charging ? L" (Charging)" : L"");
+    } else {
+        std::swprintf(buf, n, L"Legion Mouse Control \u2014 Connected");
+    }
+}
+
+void add_tray_icon() {
+    if (!g_app.hwnd || g_app.in_tray) return;
+    NOTIFYICONDATAW nid{};
+    nid.cbSize = sizeof(nid);
+    nid.hWnd = g_app.hwnd;
+    nid.uID = kTrayIconId;
+    nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+    nid.uCallbackMessage = WM_TRAYICON;
+    nid.hIcon = g_app.icon_small ? g_app.icon_small : g_app.icon_big;
+    build_tray_tooltip(nid.szTip, sizeof(nid.szTip) / sizeof(nid.szTip[0]));
+    if (Shell_NotifyIconW(NIM_ADD, &nid)) {
+        g_app.in_tray = true;
+    }
+}
+
+void update_tray_tooltip() {
+    if (!g_app.hwnd || !g_app.in_tray) return;
+    NOTIFYICONDATAW nid{};
+    nid.cbSize = sizeof(nid);
+    nid.hWnd = g_app.hwnd;
+    nid.uID = kTrayIconId;
+    nid.uFlags = NIF_TIP;
+    build_tray_tooltip(nid.szTip, sizeof(nid.szTip) / sizeof(nid.szTip[0]));
+    Shell_NotifyIconW(NIM_MODIFY, &nid);
+}
+
+void remove_tray_icon() {
+    if (!g_app.hwnd || !g_app.in_tray) return;
+    NOTIFYICONDATAW nid{};
+    nid.cbSize = sizeof(nid);
+    nid.hWnd = g_app.hwnd;
+    nid.uID = kTrayIconId;
+    Shell_NotifyIconW(NIM_DELETE, &nid);
+    g_app.in_tray = false;
+}
+
+void hide_to_tray() {
+    if (!g_app.hwnd) return;
+    add_tray_icon();
+    ShowWindow(g_app.hwnd, SW_HIDE);
+}
+
+void restore_from_tray() {
+    if (!g_app.hwnd) return;
+    remove_tray_icon();
+    ShowWindow(g_app.hwnd, SW_RESTORE);
+    SetForegroundWindow(g_app.hwnd);
+}
+
+void show_tray_menu() {
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return;
+
+    AppendMenuW(menu, MF_STRING, kMenuTrayOpen, L"Open Legion Mouse Control");
+    SetMenuDefaultItem(menu, kMenuTrayOpen, FALSE);
+
+    wchar_t info[96];
+    if (!g_app.live.connected) {
+        std::swprintf(info, 96, L"Mouse not connected");
+    } else if (g_app.live.battery.valid) {
+        std::swprintf(info, 96, L"%d%%%s  \u00B7  %d DPI  \u00B7  %d Hz",
+                      g_app.live.battery.level,
+                      g_app.live.battery.charging ? L" (Charging)" : (g_app.live.asleep ? L" (Asleep)" : L""),
+                      g_app.draft.stages[g_app.draft.active_dpi_index].dpi,
+                      g_app.draft.polling_hz);
+    } else {
+        std::swprintf(info, 96, L"%d DPI  \u00B7  %d Hz",
+                      g_app.draft.stages[g_app.draft.active_dpi_index].dpi,
+                      g_app.draft.polling_hz);
+    }
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, info);
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, kMenuTrayRefresh, L"Refresh");
+    AppendMenuW(menu, MF_STRING, kMenuTrayExit, L"Exit");
+
+    POINT pt{};
+    GetCursorPos(&pt);
+    SetForegroundWindow(g_app.hwnd);
+    TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN | TPM_LEFTALIGN, pt.x, pt.y, 0, g_app.hwnd, nullptr);
+    PostMessageW(g_app.hwnd, WM_NULL, 0, 0);
+    DestroyMenu(menu);
+}
+
 void do_refresh() {
     m410::MouseState st{};
     if (!g_app.loaded_once) {
@@ -476,6 +590,7 @@ void do_refresh() {
     } else {
         show_toast(L"Read failed — close LADM if open", kRed, 4500);
     }
+    update_tray_tooltip();
     InvalidateRect(g_app.hwnd, nullptr, FALSE);
 }
 
@@ -497,6 +612,7 @@ void do_battery_poll() {
     } else if (res == m410::Status::NotFound) {
         g_app.live.connected = false;
     }
+    update_tray_tooltip();
     InvalidateRect(g_app.hwnd, nullptr, FALSE);
 }
 
@@ -1597,6 +1713,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CREATE: {
             g_app.hwnd = hwnd;
             g_app.dpi = GetDpiForWindow(hwnd);
+            g_app.msg_taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
             recreate_fonts();
             g_app.brush_log_bg = CreateSolidBrush(kLogBg);
 
@@ -1643,12 +1760,50 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             mmi->ptMinTrackSize.y = g_app.S(kMinHeight);
             return 0;
         }
+        case WM_SYSCOMMAND:
+            if ((wp & 0xFFF0) == SC_MINIMIZE) {
+                hide_to_tray();
+                return 0;
+            }
+            break;
         case WM_SIZE:
+            if (wp == SIZE_MINIMIZED) {
+                hide_to_tray();
+                return 0;
+            }
             g_app.client_w = LOWORD(lp);
             g_app.client_h = HIWORD(lp);
             layout_child_controls();
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
+        case WM_TRAYICON:
+            switch (LOWORD(lp)) {
+                case WM_LBUTTONUP:
+                case WM_LBUTTONDBLCLK:
+                    restore_from_tray();
+                    return 0;
+                case WM_RBUTTONUP:
+                case WM_CONTEXTMENU:
+                    show_tray_menu();
+                    return 0;
+            }
+            return 0;
+        case WM_APP_RESTORE:
+            restore_from_tray();
+            return 0;
+        case WM_COMMAND:
+            switch (LOWORD(wp)) {
+                case kMenuTrayOpen:
+                    restore_from_tray();
+                    return 0;
+                case kMenuTrayRefresh:
+                    do_refresh();
+                    return 0;
+                case kMenuTrayExit:
+                    DestroyWindow(hwnd);
+                    return 0;
+            }
+            break;
         case WM_TIMER:
             if (wp == kTimerInit) {
                 KillTimer(hwnd, kTimerInit);
@@ -1781,6 +1936,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             break;
         case WM_DESTROY:
+            remove_tray_icon();
             KillTimer(hwnd, kTimerInit);
             KillTimer(hwnd, kTimerBattery);
             KillTimer(hwnd, kTimerToast);
@@ -1792,19 +1948,34 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             PostQuitMessage(0);
             return 0;
     }
+    if (g_app.msg_taskbar_created && msg == g_app.msg_taskbar_created && g_app.in_tray) {
+        g_app.in_tray = false;
+        add_tray_icon();
+        return 0;
+    }
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int nShow) {
+    HANDLE mutex = CreateMutexW(nullptr, TRUE, L"Local\\LegionMouseControl_SingleInstance");
+    if (mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
+        HWND existing = FindWindowW(kWindowClassName, nullptr);
+        if (existing) {
+            PostMessageW(existing, WM_APP_RESTORE, 0, 0);
+        }
+        CloseHandle(mutex);
+        return 0;
+    }
+
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
     wc.lpfnWndProc = wnd_proc;
     wc.hInstance = hInst;
-    wc.lpszClassName = L"LegionMouseControlWindow";
+    wc.lpszClassName = kWindowClassName;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.hIcon = static_cast<HICON>(LoadImageW(hInst, MAKEINTRESOURCEW(kAppIconResId), IMAGE_ICON,
                                              GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_DEFAULTCOLOR));
@@ -1836,5 +2007,6 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int nShow) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
+    if (mutex) CloseHandle(mutex);
     return static_cast<int>(msg.wParam);
 }

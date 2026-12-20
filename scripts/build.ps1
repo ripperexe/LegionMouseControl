@@ -86,7 +86,7 @@ $outExe = Join-Path $buildDir 'LegionMouseControl.exe'
 & $cl.FullName /nologo /std:c++17 /O2 /MT /EHsc /W4 /DUNICODE /D_UNICODE /DNDEBUG `
     /Fo"$buildDir\" /Fe"$outExe" @src "$resObj" `
     /link /SUBSYSTEM:WINDOWS /OPT:REF /OPT:ICF `
-    user32.lib gdi32.lib dwmapi.lib comdlg32.lib hid.lib setupapi.lib
+    user32.lib gdi32.lib dwmapi.lib comdlg32.lib shell32.lib hid.lib setupapi.lib
 
 if ($LASTEXITCODE -ne 0) { throw "Build failed (exit $LASTEXITCODE)." }
 Get-Item $outExe | Select-Object Name, Length, FullName

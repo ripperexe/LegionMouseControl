@@ -236,7 +236,7 @@ def ver_block(key, value_bytes, w_type, children=b""):
 
 
 def build_version_info():
-    v_major, v_minor, v_patch, v_build = 1, 1, 0, 0
+    v_major, v_minor, v_patch, v_build = 1, 2, 0, 0
     ffi = struct.pack(
         "<13I",
         0xFEEF04BD,                     # dwSignature

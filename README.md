@@ -1,6 +1,6 @@
 # Legion Mouse Control
 
-A tiny, standalone, dark-mode native Win32 utility (~312 KB including multi-size icon, ~3.3 MB private RAM, zero external dependencies) for configuring the **Lenovo Legion M410 Wireless RGB Gaming Mouse** (`17EF:6198` 2.4 GHz receiver and `17EF:6197` USB cable) without installing Lenovo Accessories and Display Manager (LADM).
+A tiny, standalone, dark-mode native Win32 utility (~316 KB including multi-size icon, ~3.0 MB private RAM, zero external dependencies) for configuring the **Lenovo Legion M410 Wireless RGB Gaming Mouse** (`17EF:6198` 2.4 GHz receiver and `17EF:6197` USB cable) without installing Lenovo Accessories and Display Manager (LADM).
 
 ## Screenshots
 
@@ -20,6 +20,7 @@ A tiny, standalone, dark-mode native Win32 utility (~312 KB including multi-size
 - **RGB Lighting:** Effect modes (`Wave`, `Static`, `Breath`, `Neon`, `Dynamic`, `Off`), brightness (`0–4`), speed (`0–4`), rainbow toggle, direction toggle, quick presets, and custom RGB color picker.
 - **Safe Read-Modify-Write:** Always reads the full 128-byte config block first and updates only documented fields, preserving button mappings and unknown bytes, then reads back to verify.
 - **Built-in Packet Log:** Inspect, copy, or clear live TX/RX HID hex frames.
+- **Minimize to System Tray:** Minimizing hides the app to the tray with a live battery tooltip and right-click menu (`Open`, `Refresh`, `Exit`); clicking `×` exits completely. Includes a single-instance guard.
 - **Keyboard Shortcuts:** `F5` (Refresh), `Ctrl+S` (Apply), `1`–`4` (Switch tabs).
 
 ## Protocol Provenance
