@@ -2,6 +2,16 @@
 
 A tiny, standalone, dark-mode native Win32 utility (~312 KB including multi-size icon, ~3.3 MB private RAM, zero external dependencies) for configuring the **Lenovo Legion M410 Wireless RGB Gaming Mouse** (`17EF:6198` 2.4 GHz receiver and `17EF:6197` USB cable) without installing Lenovo Accessories and Display Manager (LADM).
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/overview.png" alt="Legion Mouse Control Overview" width="760">
+</p>
+
+| DPI & Sensor | Lighting |
+| :---: | :---: |
+| ![DPI & Sensor](docs/screenshots/dpi.png) | ![Lighting](docs/screenshots/lighting.png) |
+
 ## Features
 - **Four-Tab Dashboard (`Overview`, `DPI & Sensor`, `Lighting`, `Packet Log`):** Sharp dark obsidian UI with crimson Legion accents and a live top-down mouse preview.
 - **Live Battery, Connection & Firmware Status:** Percentage, charging state, wireless/wired mode, device ID, and firmware version (`vX.XX`).
