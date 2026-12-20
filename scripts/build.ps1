@@ -22,7 +22,9 @@ if (-not $ToolchainRoot) {
 
 $cl = Get-ChildItem "$ToolchainRoot\msvc" -Recurse -Filter 'cl.exe' | Where-Object { $_.FullName -match 'Hostx64\\x64\\cl\.exe$' } | Select-Object -First 1
 if (-not $cl) { throw 'Could not find x64 cl.exe.' }
-$msvcRoot = Split-Path (Split-Path (Split-Path (Split-Path $cl.FullName -Parent) -Parent) -Parent) -Parent
+$binDir = Split-Path $cl.FullName -Parent
+$cvtres = Join-Path $binDir 'cvtres.exe'
+$msvcRoot = Split-Path (Split-Path (Split-Path $binDir -Parent) -Parent) -Parent
 $sdkRoot = Join-Path $ToolchainRoot 'windows-sdk-x64\c'
 $incVer = Get-ChildItem (Join-Path $sdkRoot 'Include') -Directory -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Name
 $libVer = Get-ChildItem (Join-Path $sdkRoot 'Lib') -Directory -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Name
@@ -62,15 +64,27 @@ $libs = $libs | Where-Object { Test-Path $_ }
 $env:INCLUDE = ($includes -join ';')
 $env:LIB = ($libs -join ';')
 
+# Compile icon & version resources into a linkable COFF object
+$resFile = Join-Path $repo 'assets\app.res'
+if (-not (Test-Path $resFile)) {
+    throw "Missing resource file: $resFile (run scripts/make_resources.py first)."
+}
+$resObj = Join-Path $buildDir 'app.res.obj'
+if (-not (Test-Path $cvtres)) {
+    throw "Could not find cvtres.exe next to cl.exe ($cvtres)."
+}
+& $cvtres /NOLOGO /MACHINE:X64 /OUT:"$resObj" "$resFile"
+if ($LASTEXITCODE -ne 0) { throw "cvtres failed (exit $LASTEXITCODE)." }
+
 $src = @(
     (Join-Path $repo 'src\hid_transport.cpp'),
     (Join-Path $repo 'src\m410_protocol.cpp'),
     (Join-Path $repo 'src\main.cpp')
 )
-$outExe = Join-Path $buildDir 'LegionM410Control.exe'
+$outExe = Join-Path $buildDir 'LegionMouseControl.exe'
 
 & $cl.FullName /nologo /std:c++17 /O2 /MT /EHsc /W4 /DUNICODE /D_UNICODE /DNDEBUG `
-    /Fo"$buildDir\" /Fe"$outExe" @src `
+    /Fo"$buildDir\" /Fe"$outExe" @src "$resObj" `
     /link /SUBSYSTEM:WINDOWS /OPT:REF /OPT:ICF `
     user32.lib gdi32.lib dwmapi.lib comdlg32.lib hid.lib setupapi.lib
 
